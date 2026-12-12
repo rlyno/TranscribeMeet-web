@@ -6,10 +6,11 @@ export const en: Dict = {
   name: 'English',
   htmlLang: 'en',
 
-  tagline: 'Meeting transcripts, done inside your browser',
-  chipNoUpload: 'Nothing uploaded',
+  tagline: 'Fast in-browser transcription for short recordings',
+  chipNoUpload: 'No upload',
   chipWebGPU: 'WebGPU on',
   chipWasm: 'CPU (WASM)',
+  headerDesktopLink: 'Desktop App ↗',
 
   machineTitle: 'This machine',
   queueTitle: 'Queue',
@@ -28,8 +29,8 @@ export const en: Dict = {
   backendWasm: 'WASM (CPU)',
 
   noWebGPU:
-    'This browser has no WebGPU, so transcription runs on the CPU — think hours, ' +
-    'not minutes. A recent desktop Chrome or Edge usually has WebGPU.',
+    'This browser has no WebGPU, so transcription runs on CPU and is much slower. ' +
+    'Use a recent Chrome/Edge or switch to T-Meet Desktop for native GPU speed.',
 
   speedTest: 'Benchmark',
   measuring: 'Measuring…',
@@ -41,23 +42,31 @@ export const en: Dict = {
   benchColThis: 'This recording',
   benchEstimateNote: '* estimated from the measured model, not measured directly.',
 
+  heroPill: 'Instant & Zero-Install · Built for short recordings',
   dropTitle: 'Drop a meeting recording here',
   dropSub:
-    'MP4, MOV, M4A, MP3 or WAV. The file is read directly by this browser — ' +
-    'nothing is uploaded, no server ever touches it.',
+    'MP4, MOV, M4A, MP3 or WAV. Processed directly inside your browser — ' +
+    'nothing is uploaded and no server ever touches your audio.',
   pickFile: 'Choose a file',
-  dropJsonHint: 'Got a .json from the desktop version? Drop that here too and read it.',
+  dropJsonHint:
+    'Got a .json from T-Meet Desktop, or a .vtt/.srt/.txt transcript (e.g. from Teams)? ' +
+    'Drop it here too to read and summarise it without transcribing again.',
 
-  pitch1Title: 'The model is what downloads',
+  pitch1Title: '100% on your device',
   pitch1Body:
-    'Whisper runs on your device. Downloaded once, cached by the browser, and ' +
-    'offline from then on.',
+    'Whisper weights download once into browser cache, then run locally and work offline.',
   pitch2Title: 'Word-level timestamps',
-  pitch2Body: 'Click a timestamp to jump there in the recording. Export to five formats.',
-  pitch3Title: 'Need something heavier?',
+  pitch2Body:
+    'Click any timestamp to jump to that moment in the recording. Export to MD, SRT, VTT, TXT, or JSON.',
+  pitch3Title: 'Fast for short sessions',
   pitch3Body:
-    'The desktop version uses the Apple GPU through MLX, separates speakers, and ' +
-    'takes any format at all through FFmpeg.',
+    'Great for voice notes, quick interviews, and short meetings with zero setup required.',
+
+  companionTitle: 'Multi-hour meetings or need speaker labels?',
+  companionBody:
+    'Use T-Meet Desktop for long recordings, automatic speaker diarization, custom glossary terms, ' +
+    'any container via FFmpeg (MKV/AVI), and native Apple MLX / CUDA GPU speed.',
+  companionCta: 'Get T-Meet Desktop ↗',
 
   fieldModel: 'Model',
   fieldLanguage: 'Spoken language',
@@ -91,6 +100,7 @@ export const en: Dict = {
   cancelledClean: 'Cancelled. No half-finished transcript was kept.',
   finishedIn: (d: string) => `Finished in ${d}`,
   openedFromJson: 'Opened from a .json file',
+  openedFromTranscript: 'Imported from a transcript file',
 
   progress: 'Progress',
   duration: 'Duration',
@@ -112,22 +122,18 @@ export const en: Dict = {
   noSpeech: 'No speech was detected.',
 
   errOOM:
-    'Out of memory. Try a smaller model, close other tabs, or split the recording ' +
-    'into parts.',
+    'Out of browser memory. Try a smaller model, close other tabs, or use T-Meet Desktop for long recordings.',
   errNetwork: (raw: string) =>
-    `Could not download the model: ${raw}. Check your connection and try again — ` +
-    'whatever already downloaded is kept.',
+    `Could not download the model: ${raw}. Check your connection and try again — whatever already downloaded is kept.`,
   errUnsupported: (name: string) =>
     `This browser cannot read "${name}". Re-export it as MP4, M4A, MP3 or WAV — ` +
-    'or use the desktop version of TranscribeMeet, which goes through FFmpeg and ' +
-    'takes anything.',
+    'or use T-Meet Desktop, which uses FFmpeg and accepts any format.',
   errBadJson: (name: string, why: string) => `Could not open ${name}: ${why}`,
   errWorker: 'The worker stopped unexpectedly.',
 
   modelNotes: {
-    base: 'The lightest one. For trying the workflow, not for a final transcript.',
-    small: 'The balanced pick. This is what you get if you choose nothing.',
-    'large-v3-turbo': 'The most accurate, especially for Indonesian. Big download.',
+    base: 'The lightest option. Fast for quick memos or trying the workflow.',
+    small: 'Balanced default. Ideal for short meetings.',
   },
 
   langNames: {
@@ -144,12 +150,35 @@ export const en: Dict = {
   },
 
   footerA:
-    'Your files never leave this device — what gets downloaded is the model, from ' +
-    'Hugging Face to your browser.',
-  footerB: 'Long recording, or want the best accuracy? Use the ',
-  footerLink: 'desktop version',
+    'T-Meet Web — your files never leave this device; Whisper runs locally inside your browser.',
+  footerB: 'For multi-hour recordings, speaker separation, and native speed, use ',
+  footerLink: 'T-Meet Desktop',
 
   unitHour: 'h',
   unitMinute: 'min',
   unitSecond: 's',
+
+  aiTitle: 'AI Insights & MoM',
+  aiSub: 'Generate executive summary, key insights, decisions, and action items directly from your browser (Gemini / OpenAI BYOK or local LM Studio).',
+  aiProvider: 'AI Provider',
+  aiModel: 'Model',
+  aiBaseUrl: 'Endpoint URL',
+  aiApiKey: 'API Key',
+  aiApiKeyPh: 'Enter API key…',
+  aiGenerate: 'Generate Insights & MoM',
+  aiRegenerate: 'Regenerate',
+  aiGenerating: 'Analyzing transcript…',
+  aiCopyMd: 'Copy Markdown',
+  aiCopied: 'Copied!',
+  aiDownload: 'Download .mom.md',
+  aiDownloadDocx: 'Download .mom.docx',
+  aiCopyPrompt: 'Copy Prompt',
+  aiSaved: 'Saved in browser (IndexedDB)',
+  aiProviders: {
+    opencode: 'OpenCode Free (Free · No API Key)',
+    hosted: 'T-Meet Cloud Free (Free · No API Key)',
+    gemini: 'Gemini API (Own API Key / BYOK)',
+    openai: 'OpenAI-Compatible (Own API Key / OpenRouter)',
+    lmstudio: 'LM Studio (Local)',
+  },
 }

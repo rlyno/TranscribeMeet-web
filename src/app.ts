@@ -10,10 +10,12 @@
 
 import { decodeToMono16k, middleSlice, UnsupportedMediaError } from './core/audio'
 import { ACCEPT_ATTRIBUTE, detect, type Capability } from './core/capability'
+import { IMPORT_EXTENSIONS, isImportable, parseTranscriptFile } from './core/importer'
 import { DEFAULT_MODEL, findModel, formatBytes, LANGUAGES, MODELS } from './core/catalog'
 import { clock } from './core/formats'
 import type { Transcript, Word } from './core/models'
 import { transcriptFromJSON } from './core/models'
+import { deleteSavedJob, loadSavedJobs, saveJob } from './core/storage'
 import { LANGS, lang, langLabel, onLangChange, setLang, t } from './i18n'
 import { el, mount, need } from './ui/dom'
 import { decimal, formatDuration } from './ui/humanize'
@@ -42,6 +44,7 @@ interface Job {
   elapsed: number
   partial: Word[]
   transcript: Transcript | null
+  mom?: string
   mediaUrl: string | null
   isVideo: boolean
   downloads: Map<string, { loaded: number; total: number }>
@@ -63,6 +66,8 @@ export class App {
   private benchNote = ''
   private benchBusy = false
   private settings = { modelId: DEFAULT_MODEL, language: 'id' }
+  private releaseWebLock: (() => void) | null = null
+  private wakeLock: { release: () => Promise<void> } | null = null
 
   private elJobs = need('jobs')
   private elDetail = need('detail')
@@ -83,8 +88,95 @@ export class App {
     document.documentElement.lang = t().htmlLang
     this.installDragAndDrop()
     this.installAddButton()
+    window.addEventListener('beforeunload', (e) => {
+      if (this.activeId !== null) {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+    })
     this.render()
     void this.probe()
+    void this.restoreSaved()
+  }
+
+  private async restoreSaved() {
+    const saved = await loadSavedJobs()
+    if (!saved.length) return
+    const existing = new Set(this.jobs.map((j) => j.id))
+    const d = t()
+    for (const s of saved) {
+      if (existing.has(s.id)) continue
+      this.jobs.push({
+        id: s.id,
+        file: null,
+        name: s.name,
+        stem: s.stem,
+        state: 'done',
+        message: s.elapsed > 0 ? d.finishedIn(formatDuration(s.elapsed)) : 'openedFromJson',
+        progress: 1,
+        modelId: s.modelId,
+        language: s.language,
+        confirmed: true,
+        duration: s.duration,
+        elapsed: s.elapsed,
+        partial: [],
+        transcript: s.transcript,
+        mom: s.mom,
+        mediaUrl: null,
+        isVideo: false,
+        downloads: new Map(),
+      })
+    }
+    this.render()
+  }
+
+  /**
+   * Hold a Web Lock (and Wake Lock when available) while a job is running so
+   * Chromium/Ardia does not discard or freeze the tab when backgrounded.
+   */
+  private acquireActiveLocks() {
+    if (!this.releaseWebLock && typeof navigator !== 'undefined' && navigator.locks?.request) {
+      void navigator.locks
+        .request('tmeet-web-transcribe', () => new Promise<void>((resolve) => {
+          this.releaseWebLock = resolve
+        }))
+        .catch(() => {})
+    }
+    const wl = (navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> }
+    }).wakeLock
+    if (!this.wakeLock && wl && document.visibilityState === 'visible') {
+      void wl.request('screen').then((lock) => {
+        this.wakeLock = lock
+      }).catch(() => {})
+    }
+  }
+
+  private releaseActiveLocks() {
+    if (this.releaseWebLock) {
+      this.releaseWebLock()
+      this.releaseWebLock = null
+    }
+    if (this.wakeLock) {
+      void this.wakeLock.release().catch(() => {})
+      this.wakeLock = null
+    }
+  }
+
+  private persistJob(job: Job) {
+    if (!job.transcript) return
+    void saveJob({
+      id: job.id,
+      name: job.name,
+      stem: job.stem,
+      modelId: job.modelId,
+      language: job.language,
+      duration: job.duration,
+      elapsed: job.elapsed,
+      savedAt: Date.now(),
+      transcript: job.transcript,
+      mom: job.mom,
+    })
   }
 
   // ---------------------------------------------------------------- machine
@@ -114,7 +206,12 @@ export class App {
       void this.openTranscript(f)
     }
 
-    for (const file of list.filter((f) => !f.name.toLowerCase().endsWith('.json'))) {
+    for (const f of list.filter((f) => isImportable(f.name))) {
+      void this.openTranscript(f)
+    }
+
+    const media = list.filter((f) => !f.name.toLowerCase().endsWith('.json') && !isImportable(f.name))
+    for (const file of media) {
       const id = crypto.randomUUID()
       this.jobs.push({
         id,
@@ -141,18 +238,24 @@ export class App {
     void this.pump()
   }
 
-  /** Read a `.json` written earlier — by this app or by the desktop one. */
+  /**
+   * Read a `.json` written earlier — by this app or by the desktop one — or an
+   * existing .vtt/.srt/.txt transcript (e.g. from Teams) to summarise directly.
+   */
   private async openTranscript(file: File) {
     try {
-      const transcript = transcriptFromJSON(JSON.parse(await file.text()))
+      const imported = isImportable(file.name)
+      const transcript = imported
+        ? parseTranscriptFile(file.name, await file.text(), lang())
+        : transcriptFromJSON(JSON.parse(await file.text()))
       const id = crypto.randomUUID()
-      this.jobs.push({
+      const job: Job = {
         id,
         file: null,
         name: file.name,
-        stem: file.name.replace(/\.json$/i, ''),
+        stem: file.name.replace(/\.(json|vtt|srt|txt)$/i, ''),
         state: 'done',
-        message: 'openedFromJson',
+        message: imported ? 'openedFromTranscript' : 'openedFromJson',
         progress: 1,
         modelId: transcript.model,
         language: transcript.language,
@@ -164,7 +267,9 @@ export class App {
         mediaUrl: null,
         isVideo: false,
         downloads: new Map(),
-      })
+      }
+      this.jobs.push(job)
+      this.persistJob(job)
       this.selectedId = id
       this.render()
     } catch (err) {
@@ -175,9 +280,13 @@ export class App {
   private async pump() {
     if (this.activeId) return
     const next = this.jobs.find((j) => j.state === 'queued' && j.confirmed)
-    if (!next) return
+    if (!next) {
+      this.releaseActiveLocks()
+      return
+    }
 
     this.activeId = next.id
+    this.acquireActiveLocks()
     if (!this.selected || this.selected.state === 'done') this.selectedId = next.id
 
     next.state = 'decoding'
@@ -231,6 +340,7 @@ export class App {
   remove(job: Job) {
     if (job.mediaUrl) URL.revokeObjectURL(job.mediaUrl)
     this.jobs = this.jobs.filter((j) => j.id !== job.id)
+    void deleteSavedJob(job.id)
     if (this.selectedId === job.id) this.selectedId = this.jobs[this.jobs.length - 1]?.id ?? null
     this.render()
   }
@@ -303,6 +413,7 @@ export class App {
         job.elapsed = msg.seconds
         job.message = d.finishedIn(formatDuration(msg.seconds))
         job.partial = []
+        this.persistJob(job)
         this.activeId = null
         void this.pump()
         break
@@ -417,11 +528,11 @@ export class App {
     set('footerA', d.footerA)
     set('footerB', d.footerB)
     set('footerLink', d.footerLink)
-    document.title = `TranscribeMeet — ${d.tagline}`
+    document.title = `T-Meet Web — ${d.tagline}`
 
     mount(
       this.elAdd,
-      el('button', { class: 'quiet', onclick: () => this.addInput.click() }, [d.addRecording]),
+      el('button', { class: 'quiet full', onclick: () => this.addInput.click() }, [d.addRecording]),
       this.addInput,
     )
   }
@@ -429,6 +540,26 @@ export class App {
   private renderChips() {
     const d = t()
     const chips: HTMLElement[] = [
+      el('span', { class: 'chip good' }, [d.chipNoUpload]),
+    ]
+    if (this.cap) {
+      chips.push(
+        el('span', { class: this.cap.webgpu ? 'chip good' : 'chip soft' }, [
+          this.cap.webgpu ? d.chipWebGPU : d.chipWasm,
+        ]),
+      )
+    }
+    chips.push(
+      el(
+        'a',
+        {
+          class: 'chip-link',
+          href: 'https://github.com/rlyno/t-meet',
+          target: '_blank',
+          rel: 'noopener noreferrer',
+        },
+        [d.headerDesktopLink],
+      ),
       el(
         'div',
         { class: 'langpick', role: 'group', 'aria-label': 'Language' },
@@ -444,15 +575,7 @@ export class App {
           ),
         ),
       ),
-      el('span', { class: 'chip good' }, [d.chipNoUpload]),
-    ]
-    if (this.cap) {
-      chips.push(
-        el('span', { class: this.cap.webgpu ? 'chip good' : 'chip soft' }, [
-          this.cap.webgpu ? d.chipWebGPU : d.chipWasm,
-        ]),
-      )
-    }
+    )
     mount(this.elChips, ...chips)
   }
 
@@ -484,7 +607,7 @@ export class App {
       el(
         'button',
         {
-          class: 'quiet',
+          class: 'quiet full',
           disabled: this.benchBusy || this.activeId !== null,
           onclick: () => void this.runBench(),
         },
@@ -560,6 +683,11 @@ export class App {
           mediaIsVideo: job.isVideo,
           stem: job.stem,
           elapsedSeconds: job.elapsed || undefined,
+          mom: job.mom,
+          onMomChange: (md) => {
+            job.mom = md
+            this.persistJob(job)
+          },
         }),
       )
     }
@@ -696,16 +824,32 @@ export class App {
     const d = t()
     return el('div', {}, [
       el('div', { class: 'drop', id: 'drop' }, [
-        el('p', { class: 'big' }, ['🎙️']),
+        el('span', { class: 'hero-pill' }, [d.heroPill]),
         el('h2', {}, [d.dropTitle]),
         el('p', { class: 'sub' }, [d.dropSub]),
         el('button', { onclick: () => this.addInput.click() }, [d.pickFile]),
         el('p', { class: 'or' }, [d.dropJsonHint]),
       ]),
       el('div', { class: 'pitch' }, [
-        el('div', {}, [el('strong', {}, [d.pitch1Title]), el('p', {}, [d.pitch1Body])]),
-        el('div', {}, [el('strong', {}, [d.pitch2Title]), el('p', {}, [d.pitch2Body])]),
-        el('div', {}, [el('strong', {}, [d.pitch3Title]), el('p', {}, [d.pitch3Body])]),
+        el('div', { class: 'pitch-card' }, [el('strong', {}, [d.pitch1Title]), el('p', {}, [d.pitch1Body])]),
+        el('div', { class: 'pitch-card' }, [el('strong', {}, [d.pitch2Title]), el('p', {}, [d.pitch2Body])]),
+        el('div', { class: 'pitch-card' }, [el('strong', {}, [d.pitch3Title]), el('p', {}, [d.pitch3Body])]),
+      ]),
+      el('div', { class: 'companion-banner' }, [
+        el('div', {}, [
+          el('h3', {}, [d.companionTitle]),
+          el('p', {}, [d.companionBody]),
+        ]),
+        el(
+          'a',
+          {
+            class: 'companion-cta',
+            href: 'https://github.com/rlyno/t-meet',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          },
+          [d.companionCta],
+        ),
       ]),
     ])
   }
@@ -718,7 +862,7 @@ export class App {
   private addInput = el('input', {
     type: 'file',
     multiple: true,
-    accept: `${ACCEPT_ATTRIBUTE},.json`,
+    accept: `${ACCEPT_ATTRIBUTE},.json,${IMPORT_EXTENSIONS.join(',')}`,
     class: 'hidden',
     onchange: (e: Event) => {
       const target = e.target as HTMLInputElement

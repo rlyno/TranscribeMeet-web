@@ -62,17 +62,6 @@ export const MODELS: ModelSpec[] = [
       wasm: { encoder_model: 'q8', decoder_model_merged: 'q8' },
     },
   },
-  {
-    id: 'large-v3-turbo',
-    label: 'large-v3-turbo',
-    repo: 'onnx-community/whisper-large-v3-turbo_timestamped',
-    cost: 7,
-    bytes: { webgpu: 425003939 + 334207912, wasm: 644883359 + 439997434 },
-    dtype: {
-      webgpu: { encoder_model: 'q4', decoder_model_merged: 'q4' },
-      wasm: { encoder_model: 'q8', decoder_model_merged: 'q8' },
-    },
-  },
 ]
 
 export const DEFAULT_MODEL = 'small'
